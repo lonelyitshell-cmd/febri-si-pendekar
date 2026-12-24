@@ -1,0 +1,6 @@
+{
+  "name": "Febri: Pendekar Wanayasa",
+  "description": "Game aksi petualangan 3D sudut pandang orang ketiga di Desa Wanayasa pada malam hari. Ikuti Febri melawan teror pocong di kebun bambu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
