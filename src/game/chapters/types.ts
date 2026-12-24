@@ -32,7 +32,43 @@ export interface DialogNode {
   action?: 'heal' | 'mark_talked' | 'finish_chapter';
 }
 
-export type EnemyArchetype = 'pocong' | 'kuntilanak' | 'genderuwo' | 'ki_wira';
+export type EnemyArchetype =
+  | 'pocong'
+  | 'kuntilanak'
+  | 'tuyul'
+  | 'sundel_bolong'
+  | 'wewe_gombel'
+  | 'leak'
+  | 'banaspati'
+  | 'genderuwo'
+  | 'ki_wira';
+
+export type JurusId =
+  | 'tebasan_beruntun'
+  | 'hindaran_kilat'
+  | 'pagar_gaib'
+  | 'pukulan_tenaga_dalam'
+  | 'golok_cahaya';
+
+export interface JurusDef {
+  id: JurusId;
+  name: string;
+  shortName: string;
+  unlockChapter: number;
+  cooldownSec: number;
+  description: string;
+  accentColor: string;
+}
+
+export interface EnemySpec {
+  archetype: EnemyArchetype;
+  name: string;
+  appearance: string;
+  soundProfile: string;
+  attackPattern: string;
+  weakness: string;
+  hasVulnerabilityWindow?: boolean;
+}
 
 export interface EnemyConfig {
   archetype: EnemyArchetype;
@@ -41,6 +77,7 @@ export interface EnemyConfig {
   speed: number;
   enragedThreshold: number;
   attackPatternDesc: string;
+  weaknessDesc?: string;
   dropRelicId?: RelicId;
 }
 
@@ -48,6 +85,9 @@ export interface ChapterMeta {
   id: number;
   title: string;
   subtitle: string;
+  enemyArchetype?: EnemyArchetype;
+  unlocksJurusId?: JurusId;
+  rewardRelicId?: RelicId;
   implemented: boolean;
 }
 
@@ -67,6 +107,8 @@ export interface ChapterConfig extends ChapterMeta {
 export interface SaveData {
   version: 1;
   chapterId: number;
+  level?: number;
+  activeJurusId?: JurusId;
   talkedToVillager: boolean;
   inspectedClue: boolean;
   enemyDefeated: boolean;
@@ -79,8 +121,8 @@ export interface SaveData {
 }
 
 export interface MinimapBlip {
-  x: number; // world X
-  z: number; // world Z
+  x: number;
+  z: number;
   yaw?: number;
   visible: boolean;
 }
@@ -100,8 +142,14 @@ export interface HudSnapshot {
   chapterId: number;
   chapterTitle: string;
   chapterSubtitle: string;
+  playerLevel: number;
   playerHp: number;
   playerMaxHp: number;
+  unlockedJurus: JurusId[];
+  activeJurusId: JurusId;
+  jurusCooldownRatio: number;
+  jurusCooldownSec: number;
+  jurusActive: boolean;
   enemyName: string;
   enemyHp: number;
   enemyMaxHp: number;

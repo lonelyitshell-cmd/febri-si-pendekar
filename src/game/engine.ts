@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { WanayasaAudio } from './audio';
-import { getChapterConfig, RELIC_DEFS } from './chapters';
+import { getChapterConfig, getPlayerStatsForChapter, JURUS_DEFS, RELIC_DEFS } from './chapters';
 import type {
   ChapterConfig,
   DialogChoice,
@@ -9,6 +9,7 @@ import type {
   GamePhase,
   HudSnapshot,
   InteractKind,
+  JurusId,
   RelicId,
   SaveData,
 } from './chapters/types';
@@ -127,8 +128,15 @@ export class WanayasaEngine {
   private playerPos = PLAYER_START_POS.clone();
   private playerVel = new THREE.Vector3();
   private playerYaw = Math.PI;
+  private playerLevel = 1;
   private playerHp = 100;
   private playerMaxHp = 100;
+  private playerBaseDamage = 16;
+  private unlockedJurus: JurusId[] = ['tebasan_beruntun'];
+  private activeJurusId: JurusId = 'tebasan_beruntun';
+  private jurusTimer = 0; // active multi-slash duration
+  private jurusCooldown = 0;
+  private jurusHitCount = 0;
   private invulnTimer = 0;
   private walkCycle = 0;
   private stepSoundTimer = 0;
@@ -175,8 +183,13 @@ export class WanayasaEngine {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
     this.chapter = getChapterConfig(chapterId);
-    this.playerMaxHp = this.chapter.playerMaxHp;
-    this.playerHp = this.chapter.playerMaxHp;
+    const prog = getPlayerStatsForChapter(this.chapter.id);
+    this.playerLevel = prog.level;
+    this.playerMaxHp = prog.maxHp;
+    this.playerHp = prog.maxHp;
+    this.playerBaseDamage = prog.baseDamage;
+    this.unlockedJurus = prog.unlockedJurus;
+    this.activeJurusId = prog.unlockedJurus[0] ?? 'tebasan_beruntun';
     this.pocongMaxHp = this.chapter.enemy.maxHp;
     this.pocongHp = this.chapter.enemy.maxHp;
     this.isSoftwareGl = detectSoftwareGl();
@@ -356,6 +369,8 @@ export class WanayasaEngine {
     const data: SaveData = {
       version: 1,
       chapterId: this.chapter.id,
+      level: this.playerLevel,
+      activeJurusId: this.activeJurusId,
       talkedToVillager: this.talkedToVillager,
       inspectedClue: this.inspectedClue,
       enemyDefeated: this.pocongState === 'defeated',
@@ -502,7 +517,39 @@ export class WanayasaEngine {
   public triggerAttack(): void {
     this.audio.unlock();
     if (this.phase !== 'playing') return;
+    if (this.jurusTimer > 0) return;
     this.attackBuffer = 0.22;
+  }
+
+  public triggerJurus(): void {
+    this.audio.unlock();
+    if (this.phase !== 'playing') return;
+    if (this.jurusCooldown > 0 || this.jurusTimer > 0 || this.dodgeTimer > 0) return;
+
+    const def = JURUS_DEFS[this.activeJurusId];
+    this.jurusCooldown = def.cooldownSec;
+    this.jurusTimer = 0.46;
+    this.jurusHitCount = 0;
+    this.attackTimer = 0;
+    this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+    this.audio.playJurus();
+    this.shakeIntensity = Math.min(1, this.shakeIntensity + 0.32);
+
+    // Face Pocong if nearby
+    if (this.pocongState !== 'defeated') {
+      const pdx = this.pocongPos.x - this.playerPos.x;
+      const pdz = this.pocongPos.z - this.playerPos.z;
+      if (Math.hypot(pdx, pdz) < 6.0) {
+        this.playerYaw = Math.atan2(pdx, pdz);
+      }
+    }
+    this.knockbackVel.x += Math.sin(this.playerYaw) * 4.2;
+    this.knockbackVel.z += Math.cos(this.playerYaw) * 4.2;
+
+    _vA.copy(this.playerPos).setY(1.1);
+    this.spawnBurst(_vA, 0xffe285, 14, 4.4, 2.5, 1.05, 1.2);
+    this.showToast(def.name);
+    this.emitHud();
   }
 
   public triggerDodge(): void {
@@ -672,6 +719,9 @@ export class WanayasaEngine {
     this.attackBuffer = 0;
     this.attackHitDealt = false;
     this.comboStep = 0;
+    this.jurusTimer = 0;
+    this.jurusCooldown = 0;
+    this.jurusHitCount = 0;
     this.dodgeTimer = 0;
     this.dodgeCooldown = 0;
     this.knockbackVel.set(0, 0, 0);
@@ -853,6 +903,8 @@ export class WanayasaEngine {
     if (this.phase === 'playing') {
       if (e.code === 'Space' || e.code === 'KeyJ' || e.code === 'KeyZ') {
         this.triggerAttack();
+      } else if (e.code === 'KeyQ' || e.code === 'KeyF' || e.code === 'KeyU') {
+        this.triggerJurus();
       } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyK') {
         this.triggerDodge();
       } else if (e.code === 'KeyE' || e.code === 'Enter') {
@@ -1020,8 +1072,43 @@ export class WanayasaEngine {
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     if (this.attackBuffer > 0) this.attackBuffer = Math.max(0, this.attackBuffer - dt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    if (this.jurusCooldown > 0) this.jurusCooldown = Math.max(0, this.jurusCooldown - dt);
 
     const move = this.getCameraRelativeInput();
+
+    // Active Jurus: Tebasan Beruntun (3 rapid wide golden slashes)
+    if (this.jurusTimer > 0) {
+      this.jurusTimer = Math.max(0, this.jurusTimer - dt);
+      const elapsed = 0.46 - this.jurusTimer;
+      const t = elapsed / 0.46;
+
+      this.febri.bodyPivot.rotation.y = Math.sin(t * Math.PI * 3) * 0.9;
+      this.febri.rightArm.rotation.x = -1.45;
+      this.febri.rightArm.rotation.y = Math.cos(t * Math.PI * 3) * 1.45;
+      this.febri.slashArc.rotation.z = t * Math.PI * 4.5;
+      this.febri.slashArc.scale.setScalar(1.32);
+      this.febri.slashMat.opacity = Math.sin(t * Math.PI) * 0.92;
+      this.febri.slashMat.color.setHex(0xffe078);
+
+      this.playerPos.x += this.knockbackVel.x * dt;
+      this.playerPos.z += this.knockbackVel.z * dt;
+      this.knockbackVel.multiplyScalar(Math.exp(-8 * dt));
+      this.resolvePlayerCollisions();
+      this.febri.group.position.copy(this.playerPos);
+      this.febri.group.rotation.y = this.playerYaw;
+
+      // Deal up to 3 hits evenly spaced during the jurus animation
+      const expectedHits = elapsed >= 0.30 ? 3 : elapsed >= 0.16 ? 2 : elapsed >= 0.04 ? 1 : 0;
+      if (this.jurusHitCount < expectedHits) {
+        this.jurusHitCount = expectedHits;
+        this.applyDamageToPocong(this.playerBaseDamage * 0.78, 3.8, true);
+      }
+      if (this.jurusTimer <= 0) {
+        this.febri.slashArc.scale.setScalar(1.0);
+        this.febri.slashMat.opacity = 0;
+      }
+      return;
+    }
 
     // Handle active Dodge dash
     if (this.dodgeTimer > 0) {
@@ -1172,27 +1259,31 @@ export class WanayasaEngine {
   }
 
   private tryHitPocong(): void {
-    if (this.pocongState === 'defeated') return;
+    const isHeavy = this.comboStep === 1;
+    const dmg = isHeavy ? this.playerBaseDamage + 6 : this.playerBaseDamage;
+    const hit = this.applyDamageToPocong(dmg, ATTACK_RANGE, isHeavy);
+    if (hit) this.attackHitDealt = true;
+  }
+
+  private applyDamageToPocong(damage: number, range: number, isHeavy: boolean): boolean {
+    if (this.pocongState === 'defeated') return false;
     const dx = this.pocongPos.x - this.playerPos.x;
     const dz = this.pocongPos.z - this.playerPos.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > ATTACK_RANGE) return;
+    if (dist > range) return false;
 
     _vA.set(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
     _vB.set(dx / Math.max(dist, 0.001), 0, dz / Math.max(dist, 0.001));
-    if (_vA.dot(_vB) < 0.15) return;
+    if (range <= ATTACK_RANGE + 0.1 && _vA.dot(_vB) < 0.15) return false;
 
-    this.attackHitDealt = true;
     this.pocongEngaged = true;
     this.audio.setCombatMode(true);
     this.hitsLanded++;
 
-    const isHeavy = this.comboStep === 1;
-    const damage = isHeavy ? 22 : 16;
-    this.pocongHp = Math.max(0, this.pocongHp - damage);
+    this.pocongHp = Math.max(0, Math.round(this.pocongHp - damage));
     this.pocongFlashTimer = 0.14;
-    this.hitstopTimer = isHeavy ? 0.065 : 0.04;
-    this.shakeIntensity = Math.min(1, this.shakeIntensity + (isHeavy ? 0.42 : 0.28));
+    this.hitstopTimer = isHeavy ? 0.055 : 0.035;
+    this.shakeIntensity = Math.min(1, this.shakeIntensity + (isHeavy ? 0.40 : 0.25));
     this.audio.playHitEnemy(isHeavy);
 
     this.pocongKnockVel.set(_vB.x * (isHeavy ? 6.8 : 4.8), 0, _vB.z * (isHeavy ? 6.8 : 4.8));
@@ -1215,7 +1306,6 @@ export class WanayasaEngine {
       this.spawnBurst(_vA, 0xffe084, 24, 5.2, -1.5, 1.35, 3.0);
       this.spawnBurst(_vA, 0x8ef5cb, 16, 4.2, -0.5, 1.1, 2.5);
 
-      // Drop Sobekan Surat slightly off-center at bamboo edge (rewards exploring!)
       if (!this.relics.includes('surat')) {
         this.relicDropped = true;
         this.relicProp.group.visible = true;
@@ -1227,6 +1317,7 @@ export class WanayasaEngine {
       this.pocongStateTimer = 0.36;
     }
     this.emitHud();
+    return true;
   }
 
   private updatePocongIdleOnly(dt: number): void {
@@ -1554,13 +1645,20 @@ export class WanayasaEngine {
         ? this.chapter.dialogNodes[this.activeNodeId] ?? null
         : null;
 
+    const jurusDef = JURUS_DEFS[this.activeJurusId];
     this.onHudUpdate({
       phase: this.phase,
       chapterId: this.chapter.id,
       chapterTitle: this.chapter.title,
       chapterSubtitle: this.chapter.subtitle,
+      playerLevel: this.playerLevel,
       playerHp: this.playerHp,
       playerMaxHp: this.playerMaxHp,
+      unlockedJurus: [...this.unlockedJurus],
+      activeJurusId: this.activeJurusId,
+      jurusCooldownRatio: Math.min(1, this.jurusCooldown / jurusDef.cooldownSec),
+      jurusCooldownSec: Math.ceil(this.jurusCooldown * 10) / 10,
+      jurusActive: this.jurusTimer > 0,
       enemyName: this.chapter.enemy.name,
       enemyHp: this.pocongHp,
       enemyMaxHp: this.pocongMaxHp,

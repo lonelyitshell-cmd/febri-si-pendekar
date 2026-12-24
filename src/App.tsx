@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Backpack,
+  Flame,
   MessageSquare,
   Pause,
   Play,
@@ -14,7 +15,7 @@ import { InventoryDrawer } from './components/InventoryDrawer';
 import { Joystick } from './components/Joystick';
 import { Minimap } from './components/Minimap';
 import { TitleSvg } from './components/TitleSvg';
-import { CHAPTER_LIST } from './game/chapters';
+import { CHAPTER_LIST, JURUS_DEFS } from './game/chapters';
 import type { HudSnapshot } from './game/chapters/types';
 import { WanayasaEngine } from './game/engine';
 
@@ -23,8 +24,14 @@ const INITIAL_HUD: HudSnapshot = {
   chapterId: 1,
   chapterTitle: 'Bab 1: Malam Keempat',
   chapterSubtitle: 'Desa Wanayasa',
+  playerLevel: 1,
   playerHp: 100,
   playerMaxHp: 100,
+  unlockedJurus: ['tebasan_beruntun'],
+  activeJurusId: 'tebasan_beruntun',
+  jurusCooldownRatio: 0,
+  jurusCooldownSec: 0,
+  jurusActive: false,
   enemyName: 'Pocong Kebun Bambu',
   enemyHp: 100,
   enemyMaxHp: 100,
@@ -281,7 +288,7 @@ export function App() {
             </div>
 
             <p className="text-xs tracking-wide text-[#e5d8bf]/80 text-center">
-              Joystick / WASD Gerak · Geser Layar Kamera · Serang · Hindar · Bicara
+              Joystick / WASD · Geser Kamera · Serang · Jurus · Hindar · Bicara
             </p>
           </div>
         </div>
@@ -355,9 +362,9 @@ export function App() {
           <div className="flex items-start justify-between gap-3">
             {/* Top-Left: Febri HP Bar & Mission Tracker */}
             <div className="flex flex-col gap-1 min-w-[156px] sm:min-w-[210px]">
-              <div className="flex items-baseline justify-between text-xs">
+              <div className="flex items-baseline justify-between text-xs gap-2">
                 <span className="font-display text-base sm:text-lg font-semibold tracking-wide text-[#f2dfbc]">
-                  Febri
+                  Febri <span className="font-sans text-[11px] font-medium text-[#dfae5a] tabular-nums">Lv.{hud.playerLevel}</span>
                 </span>
                 <span className="tabular-nums text-[#e5d8bf]/85">
                   {hud.playerHp}/{hud.playerMaxHp}
@@ -503,6 +510,34 @@ export function App() {
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
+                    engineRef.current?.triggerJurus();
+                  }}
+                  aria-label={JURUS_DEFS[hud.activeJurusId].name}
+                  className="relative flex h-16 w-16 sm:h-18 sm:w-18 flex-col items-center justify-center gap-0.5 rounded-full border border-[#f5c767]/75 bg-[#5a3b14]/92 text-[#fff0ca] transition-transform duration-100 active:scale-92 overflow-hidden"
+                  style={{
+                    boxShadow: '0 6px 18px rgba(0,0,0,0.52)',
+                    opacity: hud.jurusCooldownRatio > 0.01 ? 0.65 : 1,
+                  }}
+                >
+                  {/* Vertical cooldown fill overlay */}
+                  {hud.jurusCooldownRatio > 0.01 && (
+                    <div
+                      className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/55"
+                      style={{ height: `${Math.round(hud.jurusCooldownRatio * 100)}%` }}
+                    />
+                  )}
+                  <Flame className="relative z-10 h-5 w-5 text-[#ffd56e]" />
+                  <span className="relative z-10 text-[11px] font-medium tabular-nums">
+                    {hud.jurusCooldownRatio > 0.01
+                      ? `${hud.jurusCooldownSec.toFixed(1)}d`
+                      : JURUS_DEFS[hud.activeJurusId].shortName}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
                     engineRef.current?.triggerDodge();
                   }}
                   aria-label="Hindar"
@@ -592,9 +627,14 @@ export function App() {
         </div>
       )}
 
-      {/* Inventory & Chapter Roadmap Drawer */}
+      {/* Inventory, Jurus & 10-Bab Roadmap Drawer */}
       {inventoryOpen && (
-        <InventoryDrawer relics={hud.relics} onClose={() => setInventoryOpen(false)} />
+        <InventoryDrawer
+          relics={hud.relics}
+          playerLevel={hud.playerLevel}
+          unlockedJurus={hud.unlockedJurus}
+          onClose={() => setInventoryOpen(false)}
+        />
       )}
 
       {/* ================================================================= */}
@@ -610,7 +650,7 @@ export function App() {
               Permainan Dijeda
             </h2>
             <p className="mt-2 text-xs text-[#dfd2ba]/75">
-              Joystick / WASD · Geser Kamera · Serang: Spasi · Hindar: Shift · Bicara: E
+              Joystick / WASD · Geser Kamera · Serang: Spasi · Jurus: Q · Hindar: Shift · Bicara: E
             </p>
             <div className="mt-6 flex flex-col gap-2.5">
               <button
@@ -669,8 +709,10 @@ export function App() {
             </div>
 
             <div className="mt-3.5 text-left text-xs text-[#c7baa2]/80">
-              <p className="font-medium text-[#dfae5a] mb-1">Bab Selanjutnya (Menunggu Perintah):</p>
-              {CHAPTER_LIST.slice(1, 3).map((ch) => (
+              <p className="font-medium text-[#dfae5a] mb-1">
+                Alur Selanjutnya (10 Bab — Menunggu Perintah):
+              </p>
+              {CHAPTER_LIST.slice(1, 4).map((ch) => (
                 <div key={ch.id} className="flex justify-between py-0.5">
                   <span>{ch.title}</span>
                   <span className="text-[#8d96a8]">Segera</span>

@@ -301,6 +301,45 @@ export class WanayasaAudio {
     noise.start(t);
   }
 
+  public playJurus(): void {
+    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const baseT = this.ctx.currentTime;
+    // Deep tenaga dalam pulse
+    const pulse = this.ctx.createOscillator();
+    const pg = this.ctx.createGain();
+    pulse.type = 'triangle';
+    pulse.frequency.setValueAtTime(160, baseT);
+    pulse.frequency.exponentialRampToValueAtTime(52, baseT + 0.42);
+    pg.gain.setValueAtTime(0.32, baseT);
+    pg.gain.exponentialRampToValueAtTime(0.001, baseT + 0.45);
+    pulse.connect(pg);
+    pg.connect(this.masterGain);
+    pulse.start(baseT);
+    pulse.stop(baseT + 0.48);
+
+    // Three sharp escalating metallic slashes
+    [0, 0.13, 0.26].forEach((offset, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const t = baseT + offset;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(620 + idx * 210, t);
+      osc.frequency.exponentialRampToValueAtTime(190, t + 0.14);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1600 + idx * 420, t);
+      bp.Q.value = 2.0;
+      g.gain.setValueAtTime(0.24, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    });
+  }
+
   public playHitEnemy(heavy: boolean): void {
     if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;

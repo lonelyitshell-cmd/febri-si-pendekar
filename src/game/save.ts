@@ -11,6 +11,8 @@ export function loadSave(): SaveData | null {
     return {
       version: 1,
       chapterId: parsed.chapterId,
+      level: typeof parsed.level === 'number' ? parsed.level : undefined,
+      activeJurusId: parsed.activeJurusId,
       talkedToVillager: Boolean(parsed.talkedToVillager),
       inspectedClue: Boolean(parsed.inspectedClue),
       enemyDefeated: Boolean(parsed.enemyDefeated),

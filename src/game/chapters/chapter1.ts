@@ -14,14 +14,14 @@ export const RELIC_DEFS: Record<'surat' | 'gelang' | 'lonceng', RelicDef> = {
     name: 'Gelang Sekar',
     chapter: 3,
     description: 'Gelang perak kecil milik Sekar yang tersembunyi di sekitar Sumur Tua.',
-    locationHint: 'Akan ditemukan pada Bab 3: Sumur Tua.',
+    locationHint: 'Akan ditemukan pada Bab 3: Kunci Sumur Tua.',
   },
   lonceng: {
     id: 'lonceng',
     name: 'Lonceng Kuno',
-    chapter: 4,
-    description: 'Lonceng perunggu milik Ki Wira yang dijatuhkan Penjaga Makam.',
-    locationHint: 'Akan ditemukan pada Bab 4: Penjaga Makam.',
+    chapter: 8,
+    description: 'Lonceng perunggu milik Ki Wira yang dijatuhkan Genderuwo penjaga makam.',
+    locationHint: 'Akan ditemukan pada Bab 8: Penjaga Makam.',
   },
 };
 
